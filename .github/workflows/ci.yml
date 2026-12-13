@@ -9,23 +9,32 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: ShellCheck
         run: shellcheck bin/pushover
+      - name: Validate Scoop manifest
+        run: jq -e '.version and .url and .hash and (.bin | length > 0)' bucket/pushover.json >/dev/null
       - name: Run CLI tests
         run: python3 tests/test_cli.py ./bin/pushover
 
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Run CLI tests (system /bin/bash 3.2)
         run: python3 tests/test_cli.py ./bin/pushover
+      - name: Test Homebrew formula
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          brew tap beefsack/pushover-cli "file://$PWD"
+          brew install beefsack/pushover-cli/pushover
+          brew test beefsack/pushover-cli/pushover
 
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Run PowerShell CLI tests
         run: python tests/test_cli.py --powershell .\bin\pushover.ps1
       - name: Run cmd.exe shim smoke test

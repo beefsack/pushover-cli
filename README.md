@@ -39,7 +39,7 @@ Then either add `inputs.pushover-cli.packages.${pkgs.stdenv.hostPlatform.system}
 
 ```sh
 brew tap beefsack/pushover-cli https://github.com/beefsack/pushover-cli.git
-brew install --HEAD beefsack/pushover-cli/pushover
+brew install beefsack/pushover-cli/pushover
 ```
 
 ### Windows (Scoop)
