@@ -1,0 +1,13 @@
+{
+  "version": "nightly",
+  "description": "Lightweight CLI for sending Pushover notifications via curl",
+  "homepage": "https://github.com/beefsack/pushover-cli",
+  "license": "MIT",
+  "url": "https://raw.githubusercontent.com/beefsack/pushover-cli/main/bin/pushover.ps1",
+  "bin": [
+    [
+      "pushover.ps1",
+      "pushover"
+    ]
+  ]
+}

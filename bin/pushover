@@ -1,0 +1,472 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+VERSION="0.1.0"
+DEFAULT_API_URL="https://api.pushover.net/1/messages.json"
+DEFAULT_CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/pushover.conf"
+
+usage() {
+  cat <<EOF
+Usage: pushover [options] <message>
+
+Send a notification via the Pushover API using curl.
+
+Options:
+  -t, --title <text>          Notification title
+  -d, --device <name>         Target device (repeatable or comma-separated)
+  -p, --priority <-2..2>      Message priority (-2 lowest to 2 emergency)
+  -r, --retry <seconds>       Retry interval for priority 2 (min 30)
+  -e, --expire <seconds>      Expiration time for priority 2 (max 10800)
+  -c, --callback <url>        Callback URL for priority 2
+  -s, --sound <name>          Notification sound name
+  -u, --url <url>             Supplementary URL
+  -a, --url-title <text>      Title for supplementary URL
+  -D, --timestamp <unix>      Unix timestamp
+  -m, --message-file <path>   Read message from file ('-' for stdin)
+  -A, --attachment <path>     Attach an image file (max 5 MB)
+      --html                  Enable HTML formatting
+      --monospace             Enable monospace font
+      --ttl <seconds>         Auto-delete message after N seconds
+  -T, --token <token>         Application API token (overrides config/env)
+  -U, --user <key>            User or group key (overrides config/env)
+  -f, --config <path>         Config file path (default: $DEFAULT_CONFIG_FILE)
+  -v, --verbose               Print Pushover JSON response on success
+  -V, --version               Print version and exit
+  -h, --help                  Print this help and exit
+
+Precedence: CLI flags > PUSHOVER_* env vars > config file.
+Reads message from stdin automatically when piped and no message is given.
+EOF
+}
+
+die() {
+  printf 'pushover: %s\n' "$1" >&2
+  exit 1
+}
+
+trim() {
+  local s="$1"
+  s="${s#"${s%%[![:space:]]*}"}"
+  s="${s%"${s##*[![:space:]]}"}"
+  printf '%s' "$s"
+}
+
+strip_quotes() {
+  local s="$1"
+  local len="${#s}"
+  if [[ "$len" -ge 2 ]]; then
+    local first="${s:0:1}"
+    local last="${s:len-1:1}"
+    if [[ "$first" == '"' && "$last" == '"' ]] || [[ "$first" == "'" && "$last" == "'" ]]; then
+      s="${s:1:len-2}"
+    fi
+  fi
+  printf '%s' "$s"
+}
+
+curl_escape() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  printf '%s' "$s"
+}
+
+append_device() {
+  local current="$1"
+  local added="$2"
+  if [[ -z "$added" ]]; then
+    printf '%s' "$current"
+  elif [[ -z "$current" ]]; then
+    printf '%s' "$added"
+  else
+    printf '%s,%s' "$current" "$added"
+  fi
+}
+
+require_arg() {
+  local flag="$1"
+  local remaining="$2"
+  if [[ "$remaining" -lt 2 ]]; then
+    die "option $flag requires an argument"
+  fi
+}
+
+# CLI option accumulators (kept separate so precedence is CLI > env > config)
+cli_config=""
+cli_token=""
+cli_user=""
+cli_title=""
+cli_device=""
+cli_priority=""
+cli_retry=""
+cli_expire=""
+cli_callback=""
+cli_sound=""
+cli_url=""
+cli_url_title=""
+cli_timestamp=""
+cli_message_file=""
+cli_attachment=""
+cli_ttl=""
+cli_html=""
+cli_monospace=""
+verbose=0
+positional=()
+positional_count=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    -V|--version)
+      printf 'pushover %s\n' "$VERSION"
+      exit 0
+      ;;
+    -v|--verbose)
+      verbose=1
+      shift
+      ;;
+    --html)
+      cli_html="1"
+      shift
+      ;;
+    --monospace)
+      cli_monospace="1"
+      shift
+      ;;
+    -f|--config)
+      require_arg "$1" "$#"
+      cli_config="$2"
+      shift 2
+      ;;
+    --config=*)
+      cli_config="${1#*=}"
+      shift
+      ;;
+    -T|--token)
+      require_arg "$1" "$#"
+      cli_token="$2"
+      shift 2
+      ;;
+    --token=*)
+      cli_token="${1#*=}"
+      shift
+      ;;
+    -U|--user)
+      require_arg "$1" "$#"
+      cli_user="$2"
+      shift 2
+      ;;
+    --user=*)
+      cli_user="${1#*=}"
+      shift
+      ;;
+    -t|--title)
+      require_arg "$1" "$#"
+      cli_title="$2"
+      shift 2
+      ;;
+    --title=*)
+      cli_title="${1#*=}"
+      shift
+      ;;
+    -d|--device)
+      require_arg "$1" "$#"
+      cli_device="$(append_device "$cli_device" "$2")"
+      shift 2
+      ;;
+    --device=*)
+      cli_device="$(append_device "$cli_device" "${1#*=}")"
+      shift
+      ;;
+    -p|--priority)
+      require_arg "$1" "$#"
+      cli_priority="$2"
+      shift 2
+      ;;
+    --priority=*)
+      cli_priority="${1#*=}"
+      shift
+      ;;
+    -r|--retry)
+      require_arg "$1" "$#"
+      cli_retry="$2"
+      shift 2
+      ;;
+    --retry=*)
+      cli_retry="${1#*=}"
+      shift
+      ;;
+    -e|--expire)
+      require_arg "$1" "$#"
+      cli_expire="$2"
+      shift 2
+      ;;
+    --expire=*)
+      cli_expire="${1#*=}"
+      shift
+      ;;
+    -c|--callback)
+      require_arg "$1" "$#"
+      cli_callback="$2"
+      shift 2
+      ;;
+    --callback=*)
+      cli_callback="${1#*=}"
+      shift
+      ;;
+    -s|--sound)
+      require_arg "$1" "$#"
+      cli_sound="$2"
+      shift 2
+      ;;
+    --sound=*)
+      cli_sound="${1#*=}"
+      shift
+      ;;
+    -u|--url)
+      require_arg "$1" "$#"
+      cli_url="$2"
+      shift 2
+      ;;
+    --url=*)
+      cli_url="${1#*=}"
+      shift
+      ;;
+    -a|--url-title)
+      require_arg "$1" "$#"
+      cli_url_title="$2"
+      shift 2
+      ;;
+    --url-title=*)
+      cli_url_title="${1#*=}"
+      shift
+      ;;
+    -D|--timestamp)
+      require_arg "$1" "$#"
+      cli_timestamp="$2"
+      shift 2
+      ;;
+    --timestamp=*)
+      cli_timestamp="${1#*=}"
+      shift
+      ;;
+    -m|--message-file)
+      require_arg "$1" "$#"
+      cli_message_file="$2"
+      shift 2
+      ;;
+    --message-file=*)
+      cli_message_file="${1#*=}"
+      shift
+      ;;
+    -A|--attachment)
+      require_arg "$1" "$#"
+      cli_attachment="$2"
+      shift 2
+      ;;
+    --attachment=*)
+      cli_attachment="${1#*=}"
+      shift
+      ;;
+    --ttl)
+      require_arg "$1" "$#"
+      cli_ttl="$2"
+      shift 2
+      ;;
+    --ttl=*)
+      cli_ttl="${1#*=}"
+      shift
+      ;;
+    --)
+      shift
+      while [[ $# -gt 0 ]]; do
+        positional+=("$1")
+        positional_count=$((positional_count + 1))
+        shift
+      done
+      ;;
+    -*)
+      die "unknown option: $1 (try --help)"
+      ;;
+    *)
+      positional+=("$1")
+      positional_count=$((positional_count + 1))
+      shift
+      ;;
+  esac
+done
+
+# Config file values
+cfg_token=""
+cfg_user=""
+cfg_title=""
+cfg_device=""
+cfg_priority=""
+cfg_retry=""
+cfg_expire=""
+cfg_callback=""
+cfg_sound=""
+cfg_url=""
+cfg_url_title=""
+cfg_ttl=""
+cfg_html=""
+cfg_monospace=""
+
+config_file="${cli_config:-${PUSHOVER_CONFIG:-$DEFAULT_CONFIG_FILE}}"
+if [[ -n "$cli_config" && ! -r "$config_file" ]]; then
+  die "cannot read config file at $config_file"
+fi
+
+if [[ -r "$config_file" ]]; then
+  line_no=0
+  while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+    line_no=$((line_no + 1))
+    line="${raw_line%$'\r'}"
+    line="$(trim "$line")"
+    [[ -z "$line" || "${line:0:1}" == "#" ]] && continue
+    if [[ "$line" != *=* ]]; then
+      printf 'pushover: ignoring malformed line %d in %s\n' "$line_no" "$config_file" >&2
+      continue
+    fi
+    key="$(trim "${line%%=*}" | tr '[:upper:]' '[:lower:]')"
+    val="$(strip_quotes "$(trim "${line#*=}")")"
+    case "$key" in
+      token) cfg_token="$val" ;;
+      user) cfg_user="$val" ;;
+      title) cfg_title="$val" ;;
+      device) cfg_device="$(append_device "$cfg_device" "$val")" ;;
+      priority) cfg_priority="$val" ;;
+      retry) cfg_retry="$val" ;;
+      expire) cfg_expire="$val" ;;
+      callback) cfg_callback="$val" ;;
+      sound) cfg_sound="$val" ;;
+      url) cfg_url="$val" ;;
+      url_title) cfg_url_title="$val" ;;
+      ttl) cfg_ttl="$val" ;;
+      html) cfg_html="$val" ;;
+      monospace) cfg_monospace="$val" ;;
+      *)
+        printf 'pushover: ignoring unknown config key "%s" in %s:%d\n' "$key" "$config_file" "$line_no" >&2
+        ;;
+    esac
+  done < "$config_file"
+fi
+
+# Merge: CLI > env > config
+token="${cli_token:-${PUSHOVER_TOKEN:-$cfg_token}}"
+user="${cli_user:-${PUSHOVER_USER:-$cfg_user}}"
+title="${cli_title:-${PUSHOVER_TITLE:-$cfg_title}}"
+device="${cli_device:-${PUSHOVER_DEVICE:-$cfg_device}}"
+priority="${cli_priority:-${PUSHOVER_PRIORITY:-$cfg_priority}}"
+retry="${cli_retry:-$cfg_retry}"
+expire="${cli_expire:-$cfg_expire}"
+callback="${cli_callback:-$cfg_callback}"
+sound="${cli_sound:-${PUSHOVER_SOUND:-$cfg_sound}}"
+url="${cli_url:-$cfg_url}"
+url_title="${cli_url_title:-$cfg_url_title}"
+timestamp="$cli_timestamp"
+ttl="${cli_ttl:-$cfg_ttl}"
+html="${cli_html:-$cfg_html}"
+monospace="${cli_monospace:-$cfg_monospace}"
+attachment="$cli_attachment"
+api_url="${PUSHOVER_API_URL:-$DEFAULT_API_URL}"
+
+# Resolve message
+message=""
+if [[ -n "$cli_message_file" && "$positional_count" -gt 0 ]]; then
+  die "cannot use both -m/--message-file and a positional message"
+elif [[ -n "$cli_message_file" ]]; then
+  if [[ "$cli_message_file" == "-" ]]; then
+    message="$(cat)"
+  else
+    [[ -r "$cli_message_file" ]] || die "cannot read message file: $cli_message_file"
+    message="$(cat "$cli_message_file")"
+  fi
+elif [[ "$positional_count" -gt 0 ]]; then
+  message="${positional[*]}"
+elif [[ ! -t 0 ]]; then
+  message="$(cat)"
+fi
+
+if [[ -z "$message" ]]; then
+  usage >&2
+  exit 1
+fi
+
+if [[ -z "$token" || -z "$user" ]]; then
+  printf 'pushover: missing required credentials (token and user)\n\n' >&2
+  printf 'Create %s (chmod 600) with:\n' "$config_file" >&2
+  cat >&2 <<'EOF'
+```
+token = YOUR_APP_TOKEN
+user = YOUR_USER_KEY
+```
+EOF
+  exit 1
+fi
+
+if [[ "$token" == *$'\n'* || "$user" == *$'\n'* ]]; then
+  die "token and user must not contain newlines"
+fi
+
+if [[ "$html" == "1" && "$monospace" == "1" ]]; then
+  die "--html and --monospace cannot be used together"
+fi
+
+if [[ -n "$attachment" && ! -r "$attachment" ]]; then
+  die "cannot read attachment file: $attachment"
+fi
+
+command -v curl >/dev/null 2>&1 || die "curl is required but was not found on PATH"
+
+curl_args=(
+  --silent
+  --show-error
+  --connect-timeout 10
+  --max-time 20
+  --write-out $'\n%{http_code}'
+  --form-string "message=$message"
+)
+
+[[ -n "$title" ]] && curl_args+=(--form-string "title=$title")
+[[ -n "$device" ]] && curl_args+=(--form-string "device=$device")
+[[ -n "$priority" ]] && curl_args+=(--form-string "priority=$priority")
+[[ -n "$retry" ]] && curl_args+=(--form-string "retry=$retry")
+[[ -n "$expire" ]] && curl_args+=(--form-string "expire=$expire")
+[[ -n "$callback" ]] && curl_args+=(--form-string "callback=$callback")
+[[ -n "$sound" ]] && curl_args+=(--form-string "sound=$sound")
+[[ -n "$url" ]] && curl_args+=(--form-string "url=$url")
+[[ -n "$url_title" ]] && curl_args+=(--form-string "url_title=$url_title")
+[[ -n "$timestamp" ]] && curl_args+=(--form-string "timestamp=$timestamp")
+[[ -n "$ttl" ]] && curl_args+=(--form-string "ttl=$ttl")
+[[ "$html" == "1" ]] && curl_args+=(--form-string "html=1")
+[[ "$monospace" == "1" ]] && curl_args+=(--form-string "monospace=1")
+[[ -n "$attachment" ]] && curl_args+=(--form "attachment=@$attachment")
+
+curl_stdin="$(printf 'form-string = "token=%s"\nform-string = "user=%s"\n' \
+  "$(curl_escape "$token")" \
+  "$(curl_escape "$user")")"
+
+if ! raw_output="$(printf '%s\n' "$curl_stdin" | curl "${curl_args[@]}" --config - "$api_url")"; then
+  exit 1
+fi
+
+http_code="${raw_output##*$'\n'}"
+body="${raw_output%$'\n'*}"
+
+case "$http_code" in
+  2??)
+    if [[ "$verbose" -eq 1 && -n "$body" ]]; then
+      printf '%s\n' "$body"
+    fi
+    exit 0
+    ;;
+  *)
+    printf 'pushover: HTTP %s\n' "$http_code" >&2
+    [[ -n "$body" ]] && printf '%s\n' "$body" >&2
+    exit 1
+    ;;
+esac
