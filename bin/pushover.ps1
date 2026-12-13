@@ -131,27 +131,27 @@ while ($i -lt $argv.Count) {
   }
 
   switch -CaseSensitive ($optName) {
-    { $_ -in @('-h', '--help', '/?') } { Show-Usage; exit 0 }
-    { $_ -in @('-V', '--version') }    { [Console]::Out.WriteLine("pushover $Version"); exit 0 }
-    { $_ -in @('-v', '--verbose') }    { $verbose = $true }
-    '--html'                           { $cliHtml = '1' }
-    '--monospace'                      { $cliMonospace = '1' }
-    { $_ -in @('-f', '--config') }     { $cliConfig = & $needVal $optName }
-    { $_ -in @('-T', '--token') }      { $cliToken = & $needVal $optName }
-    { $_ -in @('-U', '--user') }       { $cliUser = & $needVal $optName }
-    { $_ -in @('-t', '--title') }      { $cliTitle = & $needVal $optName }
-    { $_ -in @('-d', '--device') }     { $cliDevice = Append-Device $cliDevice (& $needVal $optName) }
-    { $_ -in @('-p', '--priority') }   { $cliPriority = & $needVal $optName }
-    { $_ -in @('-r', '--retry') }      { $cliRetry = & $needVal $optName }
-    { $_ -in @('-e', '--expire') }     { $cliExpire = & $needVal $optName }
-    { $_ -in @('-c', '--callback') }   { $cliCallback = & $needVal $optName }
-    { $_ -in @('-s', '--sound') }      { $cliSound = & $needVal $optName }
-    { $_ -in @('-u', '--url') }        { $cliUrl = & $needVal $optName }
-    { $_ -in @('-a', '--url-title') }  { $cliUrlTitle = & $needVal $optName }
-    { $_ -in @('-D', '--timestamp') }  { $cliTimestamp = & $needVal $optName }
-    { $_ -in @('-m', '--message-file') } { $cliMessageFile = & $needVal $optName }
-    { $_ -in @('-A', '--attachment') } { $cliAttachment = & $needVal $optName }
-    '--ttl'                            { $cliTtl = & $needVal $optName }
+    { $_ -cin @('-h', '--help', '/?') } { Show-Usage; exit 0 }
+    { $_ -cin @('-V', '--version') }    { [Console]::Out.WriteLine("pushover $Version"); exit 0 }
+    { $_ -cin @('-v', '--verbose') }    { $verbose = $true; break }
+    '--html'                            { $cliHtml = '1'; break }
+    '--monospace'                       { $cliMonospace = '1'; break }
+    { $_ -cin @('-f', '--config') }     { $cliConfig = & $needVal $optName; break }
+    { $_ -cin @('-T', '--token') }      { $cliToken = & $needVal $optName; break }
+    { $_ -cin @('-U', '--user') }       { $cliUser = & $needVal $optName; break }
+    { $_ -cin @('-t', '--title') }      { $cliTitle = & $needVal $optName; break }
+    { $_ -cin @('-d', '--device') }     { $cliDevice = Append-Device $cliDevice (& $needVal $optName); break }
+    { $_ -cin @('-p', '--priority') }   { $cliPriority = & $needVal $optName; break }
+    { $_ -cin @('-r', '--retry') }      { $cliRetry = & $needVal $optName; break }
+    { $_ -cin @('-e', '--expire') }     { $cliExpire = & $needVal $optName; break }
+    { $_ -cin @('-c', '--callback') }   { $cliCallback = & $needVal $optName; break }
+    { $_ -cin @('-s', '--sound') }      { $cliSound = & $needVal $optName; break }
+    { $_ -cin @('-u', '--url') }        { $cliUrl = & $needVal $optName; break }
+    { $_ -cin @('-a', '--url-title') }  { $cliUrlTitle = & $needVal $optName; break }
+    { $_ -cin @('-D', '--timestamp') }  { $cliTimestamp = & $needVal $optName; break }
+    { $_ -cin @('-m', '--message-file') } { $cliMessageFile = & $needVal $optName; break }
+    { $_ -cin @('-A', '--attachment') } { $cliAttachment = & $needVal $optName; break }
+    '--ttl'                             { $cliTtl = & $needVal $optName; break }
     '--' {
       $i++
       while ($i -lt $argv.Count) {
@@ -165,6 +165,7 @@ while ($i -lt $argv.Count) {
         Fail "unknown option: $arg (try --help)"
       }
       $positional.Add($arg)
+      break
     }
   }
   $i++
