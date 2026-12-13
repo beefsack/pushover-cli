@@ -326,10 +326,10 @@ $proc = New-Object System.Diagnostics.Process
 $proc.StartInfo = $psi
 [void]$proc.Start()
 
-$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$writer = New-Object System.IO.StreamWriter($proc.StandardInput.BaseStream, $utf8NoBom)
-$writer.Write(($configLines -join "`n") + "`n")
-$writer.Close()
+$utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
+$stdinBytes = $utf8NoBom.GetBytes(($configLines -join "`n") + "`n")
+$proc.StandardInput.BaseStream.Write($stdinBytes, 0, $stdinBytes.Length)
+$proc.StandardInput.BaseStream.Close()
 
 $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
 $stderrTask = $proc.StandardError.ReadToEndAsync()

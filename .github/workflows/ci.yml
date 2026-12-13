@@ -28,6 +28,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run PowerShell CLI tests
         run: python tests/test_cli.py --powershell .\bin\pushover.ps1
+      - name: Run cmd.exe shim smoke test
+        shell: cmd
+        run: .\bin\pushover.cmd --version
       - name: Run Git Bash CLI tests
         shell: bash
         run: python tests/test_cli.py ./bin/pushover
