@@ -204,7 +204,7 @@ def main():
 
         # 9. Message from file, piped stdin, and conflict check
         msg_file = os.path.join(tmpdir, "msg.txt")
-        with open(msg_file, "w", encoding="utf-8") as f:
+        with open(msg_file, "w", encoding="utf-8", newline="\n") as f:
             f.write("Line 1\nLine 2\n")
 
         r = run_cli(target, ["-f", cfg_path, "-m", msg_file], base_env)
