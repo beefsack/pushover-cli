@@ -85,8 +85,8 @@ def main():
 
     if args[0] == "--powershell":
         target = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", args[1]]
-    elif args[0] == "--bash":
-        target = ["bash", args[1]]
+    elif args[0] == "--exec":
+        target = [args[1], args[2]]
     else:
         target = [args[0]]
 

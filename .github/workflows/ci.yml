@@ -33,4 +33,4 @@ jobs:
         run: .\bin\pushover.cmd --version
       - name: Run Git Bash CLI tests
         shell: bash
-        run: python tests/test_cli.py --bash ./bin/pushover
+        run: python tests/test_cli.py --exec "$(cygpath -w "$(command -v bash)")" ./bin/pushover
