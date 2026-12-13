@@ -312,37 +312,44 @@ if (-not [string]::IsNullOrEmpty($attachment)) {
 }
 $configLines.Add("url = `"$(Escape-CurlConfig $apiUrl)`"")
 
-$psi = New-Object System.Diagnostics.ProcessStartInfo
-$psi.FileName = $curlCmd.Source
-$psi.Arguments = '--silent --show-error --connect-timeout 10 --max-time 20 --write-out "\n%{http_code}" --config -'
-$psi.UseShellExecute = $false
-$psi.RedirectStandardInput = $true
-$psi.RedirectStandardOutput = $true
-$psi.RedirectStandardError = $true
-$psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
-$psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
-
-$proc = New-Object System.Diagnostics.Process
-$proc.StartInfo = $psi
-[void]$proc.Start()
-
 $utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
-$stdinBytes = $utf8NoBom.GetBytes(($configLines -join "`n") + "`n")
-$proc.StandardInput.BaseStream.Write($stdinBytes, 0, $stdinBytes.Length)
-$proc.StandardInput.BaseStream.Close()
+$configBytes = $utf8NoBom.GetBytes(($configLines -join "`n") + "`n")
+$tmpConfig = Join-Path ([System.IO.Path]::GetTempPath()) ("pushover-" + [System.Guid]::NewGuid().ToString('N') + '.curl')
 
-$stdoutTask = $proc.StandardOutput.ReadToEndAsync()
-$stderrTask = $proc.StandardError.ReadToEndAsync()
-$proc.WaitForExit()
-$rawOutput = $stdoutTask.Result
-$stderrOutput = $stderrTask.Result
+try {
+  [System.IO.File]::WriteAllBytes($tmpConfig, $configBytes)
+
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $curlCmd.Source
+  $psi.Arguments = "--silent --show-error --connect-timeout 10 --max-time 20 --write-out `"\n%{http_code}`" --config `"$tmpConfig`""
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.StandardOutputEncoding = $utf8NoBom
+  $psi.StandardErrorEncoding = $utf8NoBom
+
+  $proc = New-Object System.Diagnostics.Process
+  $proc.StartInfo = $psi
+  [void]$proc.Start()
+
+  $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+  $stderrTask = $proc.StandardError.ReadToEndAsync()
+  $proc.WaitForExit()
+  $rawOutput = $stdoutTask.Result
+  $stderrOutput = $stderrTask.Result
+  $exitCode = $proc.ExitCode
+} finally {
+  if (Test-Path -LiteralPath $tmpConfig) {
+    Remove-Item -LiteralPath $tmpConfig -Force -ErrorAction SilentlyContinue
+  }
+}
 
 if (-not [string]::IsNullOrEmpty($stderrOutput)) {
   [Console]::Error.Write($stderrOutput)
 }
 
-if ($proc.ExitCode -ne 0) {
-  exit $proc.ExitCode
+if ($exitCode -ne 0) {
+  exit $exitCode
 }
 
 $lastNl = $rawOutput.LastIndexOf("`n")
